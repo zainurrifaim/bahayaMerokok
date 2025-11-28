@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jaga Paru-Paru Anda!</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f8ff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+        h1 {
+            color: #2c3e50;
+            margin-bottom: 10px;
+            font-size: 24px;
+        }
+        #gameCanvas {
+            background: linear-gradient(to bottom, #87CEEB, #E0F7FA);
+            border: 4px solid #34495e;
+            border-radius: 10px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+            cursor: none; /* Menyembunyikan kursor saat di dalam game */
+        }
+        #ui-layer {
+            position: absolute;
+            top: 20px;
+            text-align: center;
+            width: 100%;
+            pointer-events: none;
+        }
+        .hud {
+            font-size: 18px;
+            font-weight: bold;
+            color: #333;
+            background: rgba(255, 255, 255, 0.8);
+            padding: 5px 15px;
+            border-radius: 20px;
+            display: inline-block;
+            margin: 0 10px;
+        }
+        #gameOverScreen {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: white;
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            width: 80%;
+            max-width: 400px;
+        }
+        button {
+            background-color: #27ae60;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 18px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 15px;
+        }
+        button:hover {
+            background-color: #2ecc71;
+        }
+        .danger-text {
+            color: #c0392b;
+            font-weight: bold;
+            margin-top: 10px;
+        }
+        #controls-hint {
+            margin-top: 10px;
+            color: #7f8c8d;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Jaga Paru-Paru Anda! 🫁</h1>
+    
+    <div id="ui-layer">
+        <span class="hud">Skor: <span id="scoreVal">0</span></span>
+        <span class="hud">Kesehatan: <span id="healthVal">100</span>%</span>
+    </div>
+
+    <canvas id="gameCanvas" width="400" height="600"></canvas>
+    
+    <div id="controls-hint">Gerakkan Mouse atau Sentuh layar untuk menghindar!</div>
+
+    <div id="gameOverScreen">
+        <h2 style="color: #c0392b;">PARU-PARU RUSAK!</h2>
+        <p>Anda terlalu banyak terkena racun rokok.</p>
+        <div class="danger-text" id="factDisplay"></div>
+        <p>Skor Akhir: <span id="finalScore"></span></p>
+        <button onclick="startGame()">Main Lagi</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('scoreVal');
+        const healthEl = document.getElementById('healthVal');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const finalScoreEl = document.getElementById('finalScore');
+        const factDisplay = document.getElementById('factDisplay');
+
+        // Game Variables
+        let score = 0;
+        let health = 100;
+        let gameRunning = false;
+        let frames = 0;
+        let speedMultiplier = 1;
+
+        // Player (Lungs)
+        const player = {
+            x: canvas.width / 2,
+            y: canvas.height - 80,
+            width: 60,
+            height: 60,
+            emoji: "🫁"
+        };
+
+        // Arrays for objects
+        let enemies = []; // Cigarettes/Smoke
+        let bonuses = []; // Fresh Air/Apples
+
+        // Educational Facts
+        const facts = [
+            "Rokok mengandung lebih dari 7.000 bahan kimia berbahaya.",
+            "Merokok adalah penyebab utama kanker paru-paru.",
+            "Nikotin dalam rokok membuat kecanduan yang sangat kuat.",
+            "Asap rokok merusak kantung udara (alveoli) di paru-paru.",
+            "Perokok pasif juga berisiko terkena penyakit jantung."
+        ];
+
+        // Input Handling
+        canvas.addEventListener('mousemove', (e) => {
+            if (!gameRunning) return;
+            const rect = canvas.getBoundingClientRect();
+            player.x = e.clientX - rect.left - (player.width / 2);
+            // Keep inside bounds
+            if (player.x < 0) player.x = 0;
+            if (player.x > canvas.width - player.width) player.x = canvas.width - player.width;
+        });
+        
+        // Touch support for mobile
+        canvas.addEventListener('touchmove', (e) => {
+            if (!gameRunning) return;
+            e.preventDefault();
+            const rect = canvas.getBoundingClientRect();
+            player.x = e.touches[0].clientX - rect.left - (player.width / 2);
+            if (player.x < 0) player.x = 0;
+            if (player.x > canvas.width - player.width) player.x = canvas.width - player.width;
+        }, { passive: false });
+
+        function spawnEnemy() {
+            const types = ["🚬", "💨", "⚫"]; // Cigarette, Smoke, Tar
+            const type = types[Math.floor(Math.random() * types.length)];
+            enemies.push({
+                x: Math.random() * (canvas.width - 40),
+                y: -50,
+                size: 40,
+                speed: (Math.random() * 3 + 2) * speedMultiplier,
+                emoji: type
+            });
+        }
+
+        function spawnBonus() {
+            const types = ["🍃", "🍎"]; // Fresh Air, Healthy Food
+            const type = types[Math.floor(Math.random() * types.length)];
+            bonuses.push({
+                x: Math.random() * (canvas.width - 40),
+                y: -50,
+                size: 35,
+                speed: (Math.random() * 2 + 2) * speedMultiplier,
+                emoji: type
+            });
+        }
+
+        function drawPlayer() {
+            ctx.font = `${player.width}px Arial`;
+            
+            // Visual feedback: Lungs get darker as health drops
+            if (health > 70) ctx.filter = "none";
+            else if (health > 40) ctx.filter = "grayscale(50%)";
+            else ctx.filter = "grayscale(100%) brightness(50%)"; // Black lungs
+
+            ctx.fillText(player.emoji, player.x, player.y + player.height);
+            ctx.filter = "none"; // Reset filter
+        }
+
+        function update() {
+            if (!gameRunning) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Spawn Logic
+            frames++;
+            if (frames % 60 === 0) spawnEnemy();
+            if (frames % 150 === 0) spawnBonus();
+            
+            // Increase difficulty slightly over time
+            if (frames % 600 === 0) speedMultiplier += 0.1;
+
+            // Draw & Update Enemies
+            for (let i = 0; i < enemies.length; i++) {
+                let e = enemies[i];
+                e.y += e.speed;
+                ctx.font = `${e.size}px Arial`;
+                ctx.fillText(e.emoji, e.x, e.y + e.size);
+
+                // Collision Detection (Simple Box)
+                if (
+                    player.x < e.x + e.size &&
+                    player.x + player.width > e.x &&
+                    player.y < e.y + e.size &&
+                    player.y + player.height > e.y
+                ) {
+                    // Hit Enemy
+                    health -= 20;
+                    enemies.splice(i, 1);
+                    i--;
+                    updateUI();
+                    if (health <= 0) gameOver();
+                } else if (e.y > canvas.height) {
+                    enemies.splice(i, 1);
+                    i--;
+                    score += 1; // Score for surviving
+                    updateUI();
+                }
+            }
+
+            // Draw & Update Bonuses
+            for (let i = 0; i < bonuses.length; i++) {
+                let b = bonuses[i];
+                b.y += b.speed;
+                ctx.font = `${b.size}px Arial`;
+                ctx.fillText(b.emoji, b.x, b.y + b.size);
+
+                // Collision
+                if (
+                    player.x < b.x + b.size &&
+                    player.x + player.width > b.x &&
+                    player.y < b.y + b.size &&
+                    player.y + player.height > b.y
+                ) {
+                    // Hit Bonus
+                    health = Math.min(health + 10, 100);
+                    score += 10;
+                    bonuses.splice(i, 1);
+                    i--;
+                    updateUI();
+                } else if (b.y > canvas.height) {
+                    bonuses.splice(i, 1);
+                    i--;
+                }
+            }
+
+            drawPlayer();
+            requestAnimationFrame(update);
+        }
+
+        function updateUI() {
+            scoreEl.innerText = score;
+            healthEl.innerText = health;
+            
+            // UI Color Feedback
+            if(health <= 30) healthEl.style.color = 'red';
+            else healthEl.style.color = '#333';
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            finalScoreEl.innerText = score;
+            
+            // Random Fact
+            const randomFact = facts[Math.floor(Math.random() * facts.length)];
+            factDisplay.innerText = "Fakta: " + randomFact;
+
+            gameOverScreen.style.display = 'block';
+        }
+
+        function startGame() {
+            // Reset variables
+            score = 0;
+            health = 100;
+            frames = 0;
+            speedMultiplier = 1;
+            enemies = [];
+            bonuses = [];
+            gameRunning = true;
+            
+            gameOverScreen.style.display = 'none';
+            updateUI();
+            update();
+        }
+
+        // Auto start
+        startGame();
+
+    </script>
+</body>
+</html>
